@@ -158,6 +158,7 @@ Dwc3ConfigureEnableEndpoints (
   UINT8                        Index;
   UINT8                        PhysEpNum;
   UINT8                        EpType;
+  UINTN                        InterfaceCount = 1;
   UINT16                       MaxPacketSize;
 
   if (This == NULL || DeviceInfo == NULL) {
@@ -180,11 +181,14 @@ Dwc3ConfigureEnableEndpoints (
     return EFI_INVALID_PARAMETER;
   }
 
-  InterfaceInfo = ConfigInfo->InterfaceInfoTable[0];
-
-  if (InterfaceInfo->InterfaceDescriptor == NULL || InterfaceInfo->EndpointDescriptorTable == NULL) {
+#if T733_USB_MENU
+  if (ConfigInfo->ConfigDescriptor == NULL ||
+      ConfigInfo->ConfigDescriptor->NumInterfaces < 1 ||
+      ConfigInfo->ConfigDescriptor->NumInterfaces > 2) {
     return EFI_INVALID_PARAMETER;
   }
+  InterfaceCount = ConfigInfo->ConfigDescriptor->NumInterfaces;
+#endif
 
   MaxPacketSize = Dwc3MaxPacketSizeForSpeed (UsbEndpointControl, Dev->Platform.MaximumSpeed);
 
@@ -200,32 +204,46 @@ Dwc3ConfigureEnableEndpoints (
     return Status;
   }
 
-  for (Index = 0; Index < InterfaceInfo->InterfaceDescriptor->NumEndpoints; Index++) {
-    EpDesc = InterfaceInfo->EndpointDescriptorTable[Index];
-
-    if (EpDesc == NULL) {
-      continue;
-    }
-
-    if ((EpDesc->Attributes & USB_ENDPOINT_TYPE_MASK) != USB_ENDPOINT_BULK) {
-      DEBUG ((EFI_D_ERROR, "DWC3: Endpoint 0x%02x is not Bulk!\n", EpDesc->EndpointAddress));
-      return EFI_UNSUPPORTED;
-    }
-
-    EpType    = DWC3_DEPCMD_TYPE_BULK;
-    PhysEpNum = (UINT8)(((EpDesc->EndpointAddress & 0x0F) << 1) |
-                        ((EpDesc->EndpointAddress & USB_ENDPOINT_DIR_IN) ? 1 : 0));
-
-    if (PhysEpNum >= Dev->NumPhysicalEps) {
+  // T733 CDC ACM uses a notification interface and a separate data interface.
+  for (UINTN Iface = 0; Iface < InterfaceCount; ++Iface) {
+    InterfaceInfo = ConfigInfo->InterfaceInfoTable[Iface];
+    if (InterfaceInfo == NULL || InterfaceInfo->InterfaceDescriptor == NULL ||
+        InterfaceInfo->EndpointDescriptorTable == NULL) {
       return EFI_INVALID_PARAMETER;
     }
 
-    MaxPacketSize = Dwc3MaxPacketSizeForSpeed (UsbEndpointBulk, Dev->Platform.MaximumSpeed);
+    for (Index = 0; Index < InterfaceInfo->InterfaceDescriptor->NumEndpoints; Index++) {
+      EpDesc = InterfaceInfo->EndpointDescriptorTable[Index];
 
-    Status = Dwc3EnableEndpoint (Dev, PhysEpNum, EpType, MaxPacketSize, FALSE);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((EFI_D_ERROR, "DWC3: Failed to configure Physical EP %u! Status = %r\n", PhysEpNum, Status));
-      return Status;
+      if (EpDesc == NULL) {
+        continue;
+      }
+
+      if ((EpDesc->Attributes & USB_ENDPOINT_TYPE_MASK) == USB_ENDPOINT_BULK) {
+        EpType = DWC3_DEPCMD_TYPE_BULK;
+        MaxPacketSize = Dwc3MaxPacketSizeForSpeed (UsbEndpointBulk, Dev->Platform.MaximumSpeed);
+#if T733_USB_MENU
+      } else if ((EpDesc->Attributes == USB_ENDPOINT_INTERRUPT) &&
+                 (EpDesc->EndpointAddress == 0x82) && (EpDesc->MaxPacketSize == 16) &&
+                 (EpDesc->Interval == 4)) {
+        EpType = DWC3_DEPCMD_TYPE_INTR;
+        MaxPacketSize = 16;
+#endif
+      } else {
+        return EFI_UNSUPPORTED;
+      }
+      PhysEpNum = (UINT8)(((EpDesc->EndpointAddress & 0x0F) << 1) |
+                          ((EpDesc->EndpointAddress & USB_ENDPOINT_DIR_IN) ? 1 : 0));
+
+      if (PhysEpNum >= Dev->NumPhysicalEps) {
+        return EFI_INVALID_PARAMETER;
+      }
+
+      Status = Dwc3EnableEndpoint (Dev, PhysEpNum, EpType, MaxPacketSize, FALSE);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((EFI_D_ERROR, "DWC3: Failed to configure Physical EP %u! Status = %r\n", PhysEpNum, Status));
+        return Status;
+      }
     }
   }
 

@@ -232,6 +232,12 @@ Dwc3EnableEndpoint (
   }
 
   Param1 = DWC3_DEPCFG_EP_NUMBER (PhysEpNum);
+#if T733_USB_MENU
+  if (EpType == DWC3_DEPCMD_TYPE_INTR) {
+    // One millisecond: 8 microframes at HS, one frame at FS.
+    Param1 |= DWC3_DEPCFG_BINTERVAL_M1 (Dev->Speed == UsbBusSpeedFull ? 0 : 3);
+  }
+#endif
 
   if (EpType == DWC3_DEPCMD_TYPE_CONTROL) {
     Param1 |= DWC3_DEPCFG_XFER_COMPLETE_EN | DWC3_DEPCFG_XFER_NOT_READY_EN;
@@ -981,7 +987,8 @@ Dwc3HandleDeviceEvent (
           continue;
         }
 
-        Status = Dwc3EnableEndpoint (Dev, Index, Dev->Endpoints[Index].EpType, BulkMaxPacket, TRUE);
+        Status = Dwc3EnableEndpoint (Dev, Index, Dev->Endpoints[Index].EpType,
+                                     Dev->Endpoints[Index].EpType == DWC3_DEPCMD_TYPE_INTR ? 16 : BulkMaxPacket, TRUE);
         if (EFI_ERROR (Status)) {
           return;
         }

@@ -18,8 +18,12 @@
 
 !include KodiakPkg/KodiakPkg.dsc.inc
 
+!ifndef T733_USB_MENU
+  DEFINE T733_USB_MENU = 0
+!endif
+
 [BuildOptions]
-  *_*_AARCH64_CC_FLAGS = -march=armv8.2-a+crypto+rcpc -DT733_VENDOR_POWER_KEY -DT733_UFS_DIAGNOSTICS -DT733_USERDATA_PAYLOAD=$(T733_USERDATA_PAYLOAD)
+  *_*_AARCH64_CC_FLAGS = -march=armv8.2-a+crypto+rcpc -DT733_USB_MENU=$(T733_USB_MENU) -DT733_VENDOR_POWER_KEY -DT733_UFS_DIAGNOSTICS -DT733_USERDATA_PAYLOAD=$(T733_USERDATA_PAYLOAD)
 
 [PcdsFixedAtBuild]
   gArmTokenSpaceGuid.PcdSystemMemoryBase|0x80000000
